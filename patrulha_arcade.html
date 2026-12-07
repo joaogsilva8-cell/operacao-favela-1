@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Patrulha Arcade</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#101820;color:#eef4f7;font-family:Arial,sans-serif}
+.shell{width:min(94vw,850px);padding:18px 0;text-align:center}h1{margin:0 0 6px;color:#facc15;letter-spacing:2px;font-size:clamp(23px,5vw,36px)}.sub{margin:0 0 14px;color:#c2ced8;font-size:14px}
+.hud{display:flex;gap:10px;margin-bottom:9px}.stat{flex:1;padding:9px;background:#1e2b35;border:1px solid #536575;border-radius:9px;font-weight:bold}.stat span{color:#fde047}
+.stage{position:relative;border:2px solid #647786;border-radius:13px;overflow:hidden;box-shadow:0 0 28px #0008}canvas{display:block;width:100%;height:auto;background:#29343a;touch-action:none}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;padding:18px;background:#08111dcc}.panel{max-width:460px;padding:24px;background:#1b2935f2;border:1px solid #8295a4;border-radius:15px}.panel h2{margin:0 0 10px;color:#fde047}.panel p{line-height:1.5;color:#e0e8ee}button{border:0;border-radius:9px;padding:12px 22px;background:#eab308;color:#171717;font-size:16px;font-weight:bold;cursor:pointer}.help{font-size:13px;line-height:1.6;color:#c2ced8}.mobile{display:none;gap:10px;justify-content:center;margin-top:10px}.mobile button{min-width:78px}
+@media(max-width:650px){.mobile{display:flex;flex-wrap:wrap}.hud{gap:5px}.stat{font-size:13px;padding:8px 3px}}
+</style></head>
+<body><main class="shell">
+<h1>PATRULHA ARCADE</h1><p class="sub">Desvie dos bloqueios e marque pontos em um desafio arcade fictício.</p>
+<div class="hud"><div class="stat">PONTOS: <span id="score">0</span></div><div class="stat">ENERGIA: <span id="lives">3</span></div><div class="stat">FASE: <span id="level">1</span></div></div>
+<div class="stage"><canvas id="game" width="800" height="520"></canvas>
+<div class="overlay" id="overlay"><div class="panel"><h2 id="title">Missão arcade</h2><p id="message">Controle a viatura, desvie das barricadas e use pulsos de energia fictícios para marcar pontos nos alvos de treino. A ação é estilizada e sem violência gráfica.</p><button id="start">COMEÇAR</button></div></div></div>
+<div class="mobile"><button id="left">◀ ESQUERDA</button><button id="fire">PULSO</button><button id="right">DIREITA ▶</button></div>
+<p class="help">Mover: ← → ou A/D · Pulso arcade: Espaço · Enter: iniciar/reiniciar<br>Celular: use os botões. Acerte os alvos de treino e evite os bloqueios.</p>
+</main>
+<script>
+(()=>{
+const c=document.getElementById('game'),g=c.getContext('2d'),W=c.width,H=c.height,$=id=>document.getElementById(id);
+let car,blocks,targets,pulses,score,energy,level,running,keys={},spawn=0,raf,road=0,lastShot=0,leftHold=false,rightHold=false,fireHold=false;
+function hud(){$('score').textContent=score;$('lives').textContent=energy;$('level').textContent=level}
+function reset(){car={x:400,y:450};blocks=[];targets=[];pulses=[];score=0;energy=3;level=1;spawn=0;road=0;lastShot=0;running=true;keys={};hud();$('overlay').style.display='none';cancelAnimationFrame(raf);loop()}
+function scenery(){
+ g.fillStyle='#68745f';g.fillRect(0,0,W,H);
+ for(let y=-70;y<H+90;y+=112){
+  g.fillStyle='#b68b64';g.fillRect(0,y,125,87);g.fillStyle='#735944';g.fillRect(12,y+15,39,27);g.fillRect(72,y+15,38,27);g.fillStyle='#4a382e';g.fillRect(45,y+53,34,34);
+  g.fillStyle='#d1b28b';g.fillRect(675,y+5,125,90);g.fillStyle='#795b49';g.fillRect(690,y+19,38,27);g.fillRect(746,y+19,38,27);g.fillRect(720,y+55,32,38);
+ }
+ g.fillStyle='#41484b';g.fillRect(125,0,550,H);g.fillStyle='#d8d1a7';
+ for(let y=-50;y<H;y+=75)g.fillRect(397,y+(road%75),6,36);
+ g.strokeStyle='#252b2d';g.lineWidth=2;g.beginPath();g.moveTo(0,60);g.quadraticCurveTo(400,120,800,55);g.stroke();road+=2.4;
+}
+function drawCar(){
+ g.save();g.translate(car.x,car.y);
+ g.fillStyle='#17232a';g.fillRect(-32,-38,64,78);g.fillStyle='#29434d';g.fillRect(-25,-31,50,63);
+ g.fillStyle='#a8c0c8';g.fillRect(-18,-26,36,14);g.fillStyle='#17252c';g.fillRect(-15,-24,30,10);
+ g.fillStyle='#e5e7eb';g.font='bold 10px Arial';g.textAlign='center';g.fillText('APOIO',0,13);
+ g.fillStyle='#e5e7eb';g.fillRect(-23,-3,46,5);g.fillStyle='#eab308';g.fillRect(-22,0,44,3);
+ g.fillStyle='#111';g.fillRect(-37,-24,7,17);g.fillRect(30,-24,7,17);g.fillRect(-37,16,7,17);g.fillRect(30,16,7,17);
+ g.fillStyle='#ef4444';g.fillRect(-12,-43,10,5);g.fillStyle='#3b82f6';g.fillRect(3,-43,10,5);
+ g.restore();
+}
+function drawBlock(b){
+ g.save();g.translate(b.x,b.y);
+ if(b.type===0){g.fillStyle='#9b7654';g.fillRect(-35,-13,70,26);g.fillStyle='#c3a17a';g.fillRect(-29,-17,58,8)}
+ else if(b.type===1){g.fillStyle='#d1a34c';g.fillRect(-31,-17,62,34);g.strokeStyle='#272727';g.lineWidth=6;for(let x=-20;x<=20;x+=20){g.beginPath();g.moveTo(x-7,-14);g.lineTo(x+7,14);g.stroke()}}
+ else{g.fillStyle='#6f777a';g.fillRect(-29,-14,58,28);g.fillStyle='#aeb8b9';g.fillRect(-24,-19,48,7)}
+ g.restore();
+}
+// Alvos humanos de treino: personagens cartunescos, sem armas ou detalhes realistas.
+function drawTarget(t){
+ g.save();g.translate(t.x,t.y);
+ g.fillStyle='#263238';g.beginPath();g.arc(0,-14,10,0,Math.PI*2);g.fill();
+ g.fillStyle=t.color;g.fillRect(-11,-4,22,25);
+ g.strokeStyle='#263238';g.lineWidth=5;g.beginPath();g.moveTo(-7,20);g.lineTo(-10,31);g.moveTo(7,20);g.lineTo(10,31);g.moveTo(-10,1);g.lineTo(-19,10);g.moveTo(10,1);g.lineTo(19,10);g.stroke();
+ g.fillStyle='#fff';g.font='bold 9px Arial';g.textAlign='center';g.fillText('ALVO',0,40);g.restore();
+}
+function spawnThing(){
+ const x=165+Math.random()*470;
+ if(Math.random()<.42)blocks.push({x,y:-25,type:Math.floor(Math.random()*3),v:3+level*.25});
+ else targets.push({x,y:-30,v:2.2+level*.22,color:['#64748b','#a16207','#475569'][Math.floor(Math.random()*3)]});
+}
+function shoot(){let now=performance.now();if(now-lastShot>260){pulses.push({x:car.x,y:car.y-38,v:9});lastShot=now}}
+function update(){
+ if(keys.ArrowLeft||keys.a||keys.A||leftHold)car.x-=5.5;
+ if(keys.ArrowRight||keys.d||keys.D||rightHold)car.x+=5.5;
+ car.x=Math.max(160,Math.min(640,car.x));if(keys[' ']||fireHold)shoot();
+ spawn++;if(spawn>43){spawnThing();spawn=0}
+ blocks.forEach(b=>b.y+=b.v);targets.forEach(t=>t.y+=t.v);pulses.forEach(p=>p.y-=p.v);
+ for(let i=blocks.length-1;i>=0;i--){let b=blocks[i];if(Math.abs(b.x-car.x)<52&&Math.abs(b.y-car.y)<44){blocks.splice(i,1);energy--;hud()}else if(b.y>H+30)blocks.splice(i,1)}
+ for(let i=targets.length-1;i>=0;i--){let t=targets[i];if(t.y>H+30)targets.splice(i,1)}
+ for(let i=pulses.length-1;i>=0;i--){let p=pulses[i],hit=-1;for(let j=0;j<targets.length;j++){if(Math.abs(p.x-targets[j].x)<22&&Math.abs(p.y-targets[j].y)<30){hit=j;break}}
+ if(hit>=0){targets.splice(hit,1);pulses.splice(i,1);score+=15;hud()}else if(p.y<-10)pulses.splice(i,1)}
+ let next=Math.floor(score/120)+1;if(next!==level){level=next;hud()}
+ if(energy<=0)finish();
+}
+function draw(){scenery();blocks.forEach(drawBlock);targets.forEach(drawTarget);pulses.forEach(p=>{g.fillStyle='#67e8f9';g.shadowColor='#67e8f9';g.shadowBlur=12;g.beginPath();g.ellipse(p.x,p.y,5,12,0,0,Math.PI*2);g.fill();g.shadowBlur=0});drawCar()}
+function loop(){if(!running)return;update();draw();if(running)raf=requestAnimationFrame(loop)}
+function finish(){running=false;draw();$('overlay').style.display='grid';$('title').textContent='Fim da rodada';$('message').textContent=`Pontuação: ${score}. Você chegou à fase ${level}. Tente novamente e supere seu recorde!`;$('start').textContent='JOGAR NOVAMENTE'}
+$('start').addEventListener('click',reset);
+window.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys[e.key]=true;if(e.key==='Enter'&&!running)reset()});
+window.addEventListener('keyup',e=>keys[e.key]=false);
+function hold(id,set){let el=$(id);el.addEventListener('pointerdown',e=>{e.preventDefault();set(true)});['pointerup','pointerleave','pointercancel'].forEach(ev=>el.addEventListener(ev,()=>set(false)))}
+hold('left',v=>leftHold=v);hold('right',v=>rightHold=v);hold('fire',v=>fireHold=v);
+scenery();drawCar();
+})();
+</script></body></html>
